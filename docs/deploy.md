@@ -1,14 +1,14 @@
-# 部署（GitHub CD → GHCR → Azure VM）
+# 部署（GitHub CD → GHCR → GCP 單台 VM）
 
-決策見 [ADR-0001](adr/0001-single-vm-docker-compose-deploy.md)。
+決策見 [ADR-0001](adr/0001-single-vm-docker-compose-deploy.md)（單台 VM + docker compose）與 [ADR-0036](adr/0036-gcp-single-vm-hardening.md)（搬到 GCP 並加固）。
 
 ## 流程
 
 推 `v*` tag（或到 Actions 頁面手動執行 Deploy，選 main 或某個 tag）：
 
-1. `check`：commit 必須在 main 歷史上，否則失敗（tag 打在未合併分支會被擋）
-2. `build`：在 GitHub 打包 `backend`、`caddy`（含前端）推到 `ghcr.io/kurotyan514/gae265-03-group-project-{backend,caddy}:<commit SHA>`；該 SHA 的 image 已存在就跳過
-3. `deploy`（Environment `production`）：SSH 進 VM 執行 `make deploy`，再從外部檢查 `https://<網域>/api/v1/health`
+1. `check`：commit 必須在 main 歷史上，而且 main 上的 CI 已成功
+2. `build`：在 GitHub 打包 `backend`、`caddy`（含前端）推到 `ghcr.io/holysi/tripcare-{backend,caddy}:<commit SHA>`；該 SHA 的 image 已存在就跳過
+3. `deploy`（Environment `production`）：用 Workload Identity Federation 登入 GCP，經 IAP SSH 進 VM 執行 `make deploy`，再從外部檢查 `https://<網域>/api/v1/health`
 
 連續觸發：打包中的舊版會被取消；正在部署的跑完，排隊的只留最新一次。
 
@@ -18,43 +18,184 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## 首次架設
 
-執行 `scripts/setup-vm.sh`（從 `az login` 開始，每一步先顯示指令、確認後才執行）。精靈會：建 VM（B2s、Ubuntu、`eastasia`，不行改 `japaneast`）、開 22／80／443、設網域與每天台灣時間 23:00 自動關機、產生部署金鑰與 host key，並引導你：
+需要：GCP 專案（已啟用帳單，操作者是 Owner 或同等權限）、一個可以改 DNS 的網域、本機的 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)。含部署腳本的版本要先合併到 main（VM 會 clone main）。
 
-- 裝 Docker、clone repo、從 `.env.prod.example` 建 `.env`
-- 到 Google Cloud Console 登記 `${PUBLIC_BASE_URL}/api/v1/auth/google/callback`
-- 在 GitHub 建 Environment `production`（deployment 只允許 `main` 與 `v*`，不設 reviewer），放三個 secret：
-  - `DEPLOY_HOST`：`user@<名稱>.<區域>.cloudapp.azure.com`
-  - `DEPLOY_SSH_KEY`：部署專用私鑰
-  - `DEPLOY_KNOWN_HOSTS`：VM 的 host key
-- 第一次部署後，把兩個 GHCR package 改成 public（預設 private，VM 才能不登入 pull），再重跑部署
-- 匯入 seed（VM 上不能用 `make seed`）：
+在 repo 根目錄執行，每一步先顯示指令、確認後才執行：
+
+```bash
+GCP_PROJECT=<專案 ID> DOMAIN=<網域> ./scripts/setup-vm.sh
+```
+
+精靈建立的資源：
+
+| 資源 | 名稱 | 說明 |
+| --- | --- | --- |
+| 網路與防火牆 | `tripcare-net` | 對外只開 80、443；22 只允許 IAP 網段 |
+| VM | `tripcare` | `e2-medium`、Ubuntu 24.04、30GB、固定 IP、Secure Boot、刪除保護 |
+| 服務帳號 | `tripcare-vm` | 寫 log 與監控指標、在備份 bucket 新增物件 |
+| 服務帳號 | `tripcare-deploy` | 給 GitHub Actions：開 IAP 通道、讀這台 VM 的資訊 |
+| Bucket | `<專案 ID>-tripcare-backup` | 資料庫備份，保留 30 天 |
+| 快照排程 | `tripcare-daily` | 每天台灣時間 02:00，保留 14 天 |
+| Secret | `tripcare-env` | `.env` 的備份 |
+
+區域預設 `asia-east1-a`，可用 `REGION`、`ZONE` 等環境變數覆蓋（見腳本開頭）。
+
+GitHub 的 `production` environment（deployment 只允許 `main` 與 `v*`）要設定，值由精靈印出：
+
+- variables：`GCP_PROJECT`、`GCP_ZONE`、`GCP_VM`、`GCP_WIF_PROVIDER`、`GCP_DEPLOY_SA`、`DOMAIN`
+- secrets：`DEPLOY_SSH_KEY`（部署專用私鑰）、`DEPLOY_KNOWN_HOSTS`（`tripcare-vm <VM 的 host key>`）
+
+精靈中途會請你手動完成三件事：
+
+- DNS 新增 A 紀錄指向固定 IP
+- 到 Google Cloud Console 的 OAuth 用戶端登記 `https://<網域>/api/v1/auth/google/callback`
+- 第一次部署後，把 GHCR 的 `tripcare-backend`、`tripcare-caddy` 兩個 package 改成 public（預設 private，VM 才能不登入 pull），再重跑部署
+
+LLM 供應商在 `.env` 設定，欄位見 `.env.prod.example`（預設 `azure_openai`，也可用 `openai`）。
+
+`.env` 必須補齊 [integration-plan](integration-plan.md) 列的正式環境必填設定（Google、`TOKEN_ENCRYPTION_KEY`、`ADMIN_EMAILS` 等）與 `FLOWER_BASIC_AUTH`，缺任何一項部署的 `--wait` 會失敗。
+
+提醒信要另外補 `SMTP_*` 與 `MAIL_FROM`（專案專用的 Gmail，見下方「提醒信」）。沒補不會讓部署失敗，但信會寄不出去，worker 的 log 會一直出現寄信失敗與重試。
+
+匯入 seed（VM 上不能用 `make seed`；精靈最後一步會執行）：
 
 ```bash
 IMAGE_TAG=$(git rev-parse HEAD) docker compose -f compose.prod.yaml exec backend python -m app.seed load
-# embedding deployment 名稱與匯出時不同：加 --as-model <名稱>
 ```
 
-`.env` 必須補齊 [integration-plan](integration-plan.md) 列的正式環境必填設定（Google、`TOKEN_ENCRYPTION_KEY`、`ADMIN_EMAILS` 等），缺任何一項 backend 會啟動失敗，部署的 `--wait` 會失敗。
+seed 檔的向量是 `text-embedding-3-large`。正式環境用同一個模型但名稱不同（例如 Azure deployment 名稱）時加 `--as-model <名稱>`；換成別的模型時，匯入後執行 `python -m app.ingest.reembed` 重算向量。
 
-提醒信要另外補 `SMTP_*` 與 `MAIL_FROM`（專案專用的 Gmail，見下方「提醒信」）。沒補不會讓部署失敗，但信會寄不出去，worker 的 log 會一直出現寄信失敗與重試。
+## 進 VM
+
+22 port 不對外開放，一律經 IAP（操作者需要 `roles/iap.tunnelResourceAccessor`，Owner 已包含）：
+
+```bash
+gcloud compute ssh tripcare --project <專案 ID> --zone asia-east1-a --tunnel-through-iap
+```
+
+服務跑在 `deploy` 帳號的 `~/tripcare`。以下在 VM 上的指令，先切到那裡：
+
+```bash
+sudo -iu deploy
+cd tripcare
+```
 
 ## 回滾
 
 手動部署舊的 tag。GHCR 已有該版 image 就不重新打包。每次部署完會清掉 VM 上沒在用的 image，所以回滾時會從 GHCR 重新 pull。
 
-注意：不會退回 migration。舊程式碼與新資料表結構不相容時，要寫新的 migration 修正，不能直接回滾。
+注意：
+
+- 不會退回 migration。舊程式碼與新資料表結構不相容時，要寫新的 migration 修正，不能直接回滾。
+- 備份腳本跟著部署的版本走。回滾到沒有 `scripts/backup-db.sh` 的舊版時，備份會停擺，監控會告警。
 
 ## 本機手動部署（GitHub Actions 不能用時）
 
+在自己的 `~/.ssh/config` 加一段，需要部署私鑰：
+
+```
+Host tripcare-vm
+  User deploy
+  IdentityFile ~/.ssh/tripcare_deploy
+  ProxyCommand gcloud compute start-iap-tunnel tripcare %p --listen-on-stdin --project=<專案 ID> --zone=asia-east1-a --verbosity=warning
+```
+
 ```bash
-make deploy DEPLOY_HOST=user@<網域> REF=v0.1.0
+make deploy DEPLOY_HOST=tripcare-vm REF=v0.1.0
 ```
 
 該版 image 必須已由 CD 打包過（`--no-build`，不存在會直接失敗）。
 
+## 備份
+
+兩種備份，用途不同：
+
+| 備份 | 時間 | 保留 | 用在 |
+| --- | --- | --- | --- |
+| `pg_dump` 到 Cloud Storage | 台灣時間 03:00、15:00 | 30 天 | 資料誤刪、資料庫損壞 |
+| 開機磁碟快照 | 每天 02:00 | 14 天 | 整台 VM 或磁碟壞掉 |
+
+最多會遺失約 12 小時的資料。
+
+- 備份由 VM 上的 `tripcare-backup.timer` 執行 `scripts/backup-db.sh`。VM 的服務帳號只能新增物件，讀不到、刪不掉舊備份。
+- 備份檔含使用者個資，bucket 只給需要的人讀取權限。
+- 手動備份（例如上線前）與查結果：
+
+```bash
+sudo systemctl start tripcare-backup
+sudo journalctl -u tripcare-backup -n 20 --no-pager
+systemctl list-timers tripcare-backup.timer
+```
+
+改了 `scripts/systemd/` 底下的檔案，部署不會自動套用，要重跑 `scripts/vm-init.sh`（或手動複製到 `/etc/systemd/system/` 後 `sudo systemctl daemon-reload`）。
+
+## 還原
+
+### 資料庫
+
+1. 在自己的電腦下載要還原的備份，傳到 VM：
+
+```bash
+gcloud storage ls "gs://<bucket>/db/**"
+gcloud storage cp gs://<bucket>/db/<年>/<月>/<檔名>.dump .
+gcloud compute scp <檔名>.dump tripcare:/tmp/restore.dump --project <專案 ID> --zone asia-east1-a --tunnel-through-iap
+```
+
+2. 在 VM 上（讓 `deploy` 讀得到檔案）：
+
+```bash
+sudo chown deploy /tmp/restore.dump
+sudo -iu deploy
+cd tripcare
+scripts/restore-db.sh /tmp/restore.dump
+```
+
+腳本先還原到新的資料庫，成功了才停掉 backend、worker、beat、Flower，把兩個資料庫改名對調，再開回服務。原本的資料庫改名為 `<名稱>_before_<時間>` 保留，確認沒問題後照腳本印出的指令刪除。完成後刪掉 `/tmp/restore.dump`。
+
+- `.env` 的 `TOKEN_ENCRYPTION_KEY` 要和備份當時相同，否則 Google 授權解不開。
+- 備份比目前程式舊：backend 啟動時會套用 migration 補到最新。備份比目前程式新：先部署對應的版本。
+
+### 整台 VM
+
+用快照建立新磁碟，再用它建立 VM（沿用固定 IP、`tripcare` 標籤與 `tripcare-vm` 服務帳號，舊 VM 要先解除刪除保護）。快照是開機中擷取的，資料庫啟動時會做一次 crash recovery；資料以最近的 `pg_dump` 為準時，建好後再照上面還原資料庫。
+
+### 演練
+
+上線後與每次改備份相關設定之後，實際下載一份備份，還原到本機或測試環境確認讀得出資料。沒演練過的備份不能算數。
+
+## `.env` 與金鑰
+
+執行時讀 VM 上的 `~deploy/tripcare/.env`（權限 600）。每次改完在自己的電腦存一份到 Secret Manager：
+
+```bash
+GCP_PROJECT=<專案 ID> ./scripts/backup-env.sh
+```
+
+取回：`gcloud secrets versions access latest --secret=tripcare-env --project <專案 ID>`（會把密鑰印在畫面上，導到權限受限的檔案）。VM 的服務帳號沒有讀這個 secret 的權限。
+
+## 監控
+
+第一次部署、第一次備份成功之後執行一次：
+
+```bash
+GCP_PROJECT=<專案 ID> DOMAIN=<網域> ALERT_EMAIL=<信箱> ./scripts/setup-monitoring.sh
+```
+
+| 告警 | 條件 | 先看哪裡 |
+| --- | --- | --- |
+| 網站健康檢查失敗 | 多個地點連不到 `/api/v1/health` 超過 5 分鐘 | `docker compose -f compose.prod.yaml ps`、`logs backend caddy` |
+| 磁碟超過 80% | 持續 5 分鐘 | `df -h`、`docker system df` |
+| 記憶體超過 90% | 持續 10 分鐘 | `free -h`、`docker stats --no-stream` |
+| 資料庫備份失敗 | 出現 ERROR 紀錄 | `sudo journalctl -u tripcare-backup` |
+| 23 小時沒有成功的備份 | 沒有成功紀錄 | `systemctl list-timers`、VM 是否開著 |
+
+容器 log 每個最多保留 5 個 10MB 的檔案。
+
 ## VM 停機
 
-部署前不會自動開機。VM 關機時部署會 SSH 逾時而失敗；開機後重跑 workflow。
+停機期間網站不能用、不備份，健康檢查與備份告警會一直通知：要長時間停機時先到 Monitoring 停用告警規則。磁碟與固定 IP 停機時仍計費。
+
+部署前不會自動開機。VM 關機時部署會連線失敗；開機後重跑 workflow。開機後 timer 會補做錯過的備份。
 
 ## 在 VM 上手動執行 compose
 
@@ -66,11 +207,20 @@ IMAGE_TAG=$(git rev-parse HEAD) docker compose -f compose.prod.yaml ps
 
 本機驗證正式環境（不經 GHCR）：`docker compose -f compose.prod.yaml up --build`。
 
+## 部署連線排查
+
+| 狀況 | 處理 |
+| --- | --- |
+| IAP 通道回 4003 或權限錯誤 | 確認防火牆規則 `tripcare-allow-iap-ssh`、`tripcare-deploy` 的 `iap.tunnelResourceAccessor` |
+| `compute.instances.get` 權限錯誤 | 確認 `tripcare-deploy` 在這台 VM 上有 `roles/compute.viewer` |
+| GitHub 登入 GCP 失敗 | 工作要在 `production` environment、repo 要和 Workload Identity provider 的條件一致 |
+| Host key verification failed | VM 重建過：更新 `DEPLOY_KNOWN_HOSTS` |
+
 ## 提醒信（Celery）
 
 決策見 [ADR-0031](adr/0031-reminder-email-with-celery-redis.md)。正式環境多三個服務，都不對外開 port：`redis`（佇列，不保存資料）、`worker`（寄信）、`beat`（每 10 分鐘排一次掃描）。三個都用 backend 的 image，部署時一起更新。
 
-- **VM 停機**：每天 23:00 自動關機期間不會寄信；開機後下一次掃描會補寄到期的信（每張保單只補一封）。
+- **VM 停機**：停機期間不會寄信；開機後下一次掃描會補寄到期的信（每張保單只補一封）。
 - **寄件設定**：用專案專用的 Gmail 寄出，申請方式見下方「申請寄信用的 Gmail」。改完 `.env` 要重新建立容器，`restart` 不會重讀：
 
 ```bash
