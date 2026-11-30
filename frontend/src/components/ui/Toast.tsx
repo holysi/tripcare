@@ -35,7 +35,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {text && (
           <p
             data-testid="toast"
-            className="fixed top-4 left-1/2 z-60 m-0 w-max max-w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 rounded-chip bg-toast px-5 py-3 t-body text-white shadow-toast md:top-28"
+            className="fixed top-[calc(var(--banner-h)+1rem)] left-1/2 z-60 m-0 w-max max-w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 rounded-chip bg-toast px-5 py-3 t-body text-white shadow-toast md:top-28"
           >
             {text}
           </p>

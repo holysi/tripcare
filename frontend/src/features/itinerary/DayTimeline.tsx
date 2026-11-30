@@ -42,7 +42,7 @@ export function DayTabs({
   return (
     <Tabs.Root ref={ref} value={value} onValueChange={(v) => onChange(String(v))}>
       {/* 橫幅與日期分頁（桌機）捲到頂就固定，底下的時間軸才捲動；底色蓋住從下面捲過的卡片 */}
-      <div className="z-10 -mx-4 flex flex-col gap-4 bg-paper px-4 pt-4 md:sticky md:top-0 md:-mx-6 md:gap-5 md:px-6 md:pt-6">
+      <div className="z-10 -mx-4 flex flex-col gap-4 bg-paper px-4 pt-4 md:sticky md:top-(--banner-h) md:-mx-6 md:gap-5 md:px-6 md:pt-6">
         {header}
         <TabList>
           {dates.map((d, i) => (

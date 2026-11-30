@@ -13,6 +13,8 @@ test("Google 已設定、測試登入關閉（正式環境的樣子）：只有 
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("好險有你");
   await expect(page.getByText("出發前幫你選方案，出事時幫你處理理賠。")).toBeVisible();
+  // 滿版的登入頁也看得到頁首聲明
+  await expect(page.getByTestId("demo-banner")).toBeInViewport();
   const google = page.getByTestId("google-login");
   await expect(google).toContainText("使用 Google 帳號登入");
   await expect(google).toHaveAttribute("href", /\/api\/v1\/auth\/google\/login\?next=%2F$/);

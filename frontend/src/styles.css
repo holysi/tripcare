@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+/* 頁首聲明橫幅（components/ui/DemoBanner）的高度：窄螢幕文字折成兩行 */
+:root {
+  --banner-h: 3rem;
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --banner-h: 2.25rem;
+  }
+}
+
+/* scrollIntoView 與錨點捲動停在橫幅下方 */
+html {
+  scroll-padding-top: var(--banner-h);
+}
+
 /*
  * 設計稿的 token（UI v1.8，DESIGN.md 第 3 節）。目前首頁、全部比較頁與功能二的頁面使用，功能一還沒換。
  * 命名對照設計稿：ink＝text、leaf＝accent、leaf-soft＝surface-soft、paper＝bg、line＝border、
