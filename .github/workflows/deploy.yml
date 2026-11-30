@@ -87,13 +87,33 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write # 向 GCP 換短期憑證（Workload Identity Federation），不放服務帳號金鑰
     # 正在跑的跑完，排隊的只留最新一個
     concurrency:
       group: deploy-production
       cancel-in-progress: false
+    env:
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_ZONE: ${{ vars.GCP_ZONE }}
+      GCP_VM: ${{ vars.GCP_VM }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+      DOMAIN: ${{ vars.DOMAIN }}
     steps:
       - uses: actions/checkout@v4
-      - name: 設定 SSH
+      - name: 檢查部署設定
+        run: |
+          for name in GCP_PROJECT GCP_ZONE GCP_VM GCP_WIF_PROVIDER GCP_DEPLOY_SA DOMAIN; do
+            test -n "${!name}" || { echo "::error::production environment 缺少變數 $name（見 docs/deploy.md）"; exit 1; }
+          done
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: 設定經 IAP 的 SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -102,17 +122,20 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host tripcare-vm
+            User deploy
+            IdentityFile ~/.ssh/id_ed25519
+            HostKeyAlias tripcare-vm
+            StrictHostKeyChecking yes
+            ProxyCommand gcloud compute start-iap-tunnel $GCP_VM %p --listen-on-stdin --project=$GCP_PROJECT --zone=$GCP_ZONE --verbosity=warning
+          EOF
       - name: 部署
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-        run: make deploy DEPLOY_HOST="$DEPLOY_HOST" REF="$GITHUB_SHA"
+        run: make deploy DEPLOY_HOST=tripcare-vm REF="$GITHUB_SHA"
       - name: 外部健康檢查
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
-          host="${DEPLOY_HOST#*@}"
           for i in $(seq 1 12); do
-            curl -fsS "https://$host/api/v1/health" && exit 0
+            curl -fsS "https://$DOMAIN/api/v1/health" && exit 0
             sleep 10
           done
           exit 1
