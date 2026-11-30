@@ -2,9 +2,17 @@
 # 設定讀根目錄 .env（範例見 .env.prod.example）；沒有 pgAdmin，資料庫不對外開 port
 name: gae265_03_group_project_prod
 
+# 容器 log 上限：json-file 預設不限大小，會把開機磁碟塞滿（ADR-0036）
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 # worker、beat、Flower 共用 backend 的 image 與設定（ADR-0031）；不套用 migration，由 backend 負責
 x-celery-common: &celery-common
-  image: ghcr.io/kurotyan514/gae265-03-group-project-backend:${IMAGE_TAG:-local}
+  logging: *default-logging
+  image: ghcr.io/holysi/tripcare-backend:${IMAGE_TAG:-local}
   restart: unless-stopped
   env_file: .env
   environment:
@@ -23,6 +31,7 @@ x-celery-common: &celery-common
 
 services:
   db:
+    logging: *default-logging
     image: pgvector/pgvector:pg18
     restart: unless-stopped
     environment:
@@ -39,7 +48,8 @@ services:
       retries: 10
 
   backend:
-    image: ghcr.io/kurotyan514/gae265-03-group-project-backend:${IMAGE_TAG:-local}
+    logging: *default-logging
+    image: ghcr.io/holysi/tripcare-backend:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -67,6 +77,7 @@ services:
 
   # 背景工作（ADR-0031）：Redis 只當佇列，不保存資料、不對外開 port
   redis:
+    logging: *default-logging
     image: redis:7.4-alpine
     restart: unless-stopped
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
@@ -104,7 +115,8 @@ services:
         exec celery -A app.worker:celery_app flower --port=5555 --url_prefix=flower
 
   caddy:
-    image: ghcr.io/kurotyan514/gae265-03-group-project-caddy:${IMAGE_TAG:-local}
+    logging: *default-logging
+    image: ghcr.io/holysi/tripcare-caddy:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: docker/caddy/Dockerfile

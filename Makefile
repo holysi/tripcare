@@ -144,9 +144,9 @@ format: ## ruff、Biome 自動修正與格式化
 	uv run ruff format .
 	$(FRONTEND) pnpm exec biome check --write
 
-DEPLOY_DIR ?= gae265-03-group-project
+DEPLOY_DIR ?= tripcare
 
 .PHONY: deploy
-deploy: ## 部署到 VM：make deploy DEPLOY_HOST=user@<主機> REF=<tag 或 SHA>（該版 image 須已由 CD 打包；DEPLOY_DIR 預設 ~/gae265-03-group-project）
-	@test -n "$(DEPLOY_HOST)" -a -n "$(REF)" || (echo '用法：make deploy DEPLOY_HOST=user@<名稱>.<區域>.cloudapp.azure.com REF=<tag 或 SHA>' && exit 1)
+deploy: ## 部署到 VM：make deploy DEPLOY_HOST=<SSH 主機> REF=<tag 或 SHA>（該版 image 須已由 CD 打包；DEPLOY_DIR 預設 ~/tripcare）
+	@test -n "$(DEPLOY_HOST)" -a -n "$(REF)" || (echo '用法：make deploy DEPLOY_HOST=<SSH 主機，例如 ~/.ssh/config 的 tripcare-vm> REF=<tag 或 SHA>' && exit 1)
 	ssh $(DEPLOY_HOST) 'set -e; cd $(DEPLOY_DIR) && git fetch --tags origin && git checkout --detach $(REF) && export IMAGE_TAG=$$(git rev-parse HEAD) && docker compose -f compose.prod.yaml pull && docker compose -f compose.prod.yaml up -d --wait --no-build && (docker image prune -af || true)'

@@ -1,0 +1,13 @@
+[Unit]
+Description=Tripcare database backup to Cloud Storage
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+WorkingDirectory=/home/deploy/tripcare
+# BACKUP_BUCKET=<bucket 名稱>；由 scripts/vm-init.sh 寫入
+EnvironmentFile=/etc/tripcare-backup.env
+ExecStart=/home/deploy/tripcare/scripts/backup-db.sh
+TimeoutStartSec=15min
