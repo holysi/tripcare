@@ -1,10 +1,14 @@
+import { useState } from "react";
 import type { PlanCardOut } from "../../client/types.gen";
 import { btn, wide } from "../../components/ui/buttons";
+import { Dialog, DialogShell } from "../../components/ui/DialogShell";
+import { DEMO_NOTICE } from "../../lib/demoNotice";
 import { money, wan } from "../../lib/format";
 
 /**
- * 方案卡（DESIGN.md 6.11）：上方置中的「推薦」／「次推薦」、公司、方案名稱、保額下拉、保費、外連按鈕。
+ * 方案卡（DESIGN.md 6.11）：上方置中的「推薦」／「次推薦」、公司、方案名稱、保額下拉、保費、投保按鈕。
  * 推薦卡（`highlight`）是較粗的品牌色框。使用者改過保額後，下拉標籤改成「保額（已自行調整）」。
+ * 本站不是正式服務：投保按鈕不連到保險公司網站（`plan.url` 刻意不用），只顯示聲明。
  */
 export function PlanCard({
   label,
@@ -23,6 +27,7 @@ export function PlanCard({
 }) {
   const adjusted = plan.sum_insured !== plan.recommended_sum_insured;
   const selectId = `sum-${plan.plan_code}-${label}`;
+  const [noticeOpen, setNoticeOpen] = useState(false);
   return (
     <section
       aria-label={label}
@@ -57,9 +62,16 @@ export function PlanCard({
       <p className="m-0 t-label-lg text-heading">
         {days} 天 {money(plan.premium)}
       </p>
-      <a href={plan.url} target="_blank" rel="noreferrer" className={`${btn} ${wide}`}>
-        前往保險公司官網投保 ↗
-      </a>
+      <button type="button" className={`${btn} ${wide}`} onClick={() => setNoticeOpen(true)}>
+        前往保險公司官網投保
+      </button>
+      <DialogShell
+        open={noticeOpen}
+        onOpenChange={setNoticeOpen}
+        title="提醒"
+        description={<p className="m-0">{DEMO_NOTICE}</p>}
+        actions={<Dialog.Close className={btn}>關閉</Dialog.Close>}
+      />
     </section>
   );
 }
