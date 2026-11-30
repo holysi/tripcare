@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  REGISTRY: ghcr.io/kurotyan514/gae265-03-group-project
+  REGISTRY: ghcr.io/holysi/tripcare
 
 jobs:
   # 只有已在 main 歷史上、且 main 上的 CI 已成功的 commit 能部署

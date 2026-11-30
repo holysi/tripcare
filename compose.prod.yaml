@@ -4,7 +4,7 @@ name: gae265_03_group_project_prod
 
 # worker、beat、Flower 共用 backend 的 image 與設定（ADR-0031）；不套用 migration，由 backend 負責
 x-celery-common: &celery-common
-  image: ghcr.io/kurotyan514/gae265-03-group-project-backend:${IMAGE_TAG:-local}
+  image: ghcr.io/holysi/tripcare-backend:${IMAGE_TAG:-local}
   restart: unless-stopped
   env_file: .env
   environment:
@@ -39,7 +39,7 @@ services:
       retries: 10
 
   backend:
-    image: ghcr.io/kurotyan514/gae265-03-group-project-backend:${IMAGE_TAG:-local}
+    image: ghcr.io/holysi/tripcare-backend:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -104,7 +104,7 @@ services:
         exec celery -A app.worker:celery_app flower --port=5555 --url_prefix=flower
 
   caddy:
-    image: ghcr.io/kurotyan514/gae265-03-group-project-caddy:${IMAGE_TAG:-local}
+    image: ghcr.io/holysi/tripcare-caddy:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: docker/caddy/Dockerfile
