@@ -47,10 +47,13 @@ test("1-3 顯示推薦、依據、比較表與名詞解釋；改次推薦保額�
   await expect(alt.getByLabel("推薦保額")).toHaveValue("5000000");
   await expect(page.getByText("示意資料")).toHaveCount(0);
   await expect(alt.getByRole("option", { name: "500 萬（推薦）" })).toBeAttached();
-  await expect(alt.getByRole("link", { name: "前往保險公司官網投保 ↗" })).toHaveAttribute(
-    "target",
-    "_blank",
-  );
+  // 本站不是正式服務：投保按鈕不外連，只跳出聲明
+  await expect(alt.getByRole("link")).toHaveCount(0);
+  await alt.getByRole("button", { name: "前往保險公司官網投保" }).click();
+  const notice = page.getByRole("dialog");
+  await expect(notice).toContainText("非正式服務，基於教育訓練使用");
+  await notice.getByRole("button", { name: "關閉" }).click();
+  await expect(notice).toBeHidden();
   await expect(page.getByTestId("concern-levels").getByRole("listitem")).toHaveText([
     "班機延誤：加強保障",
     "突然生病就醫：基本保障",

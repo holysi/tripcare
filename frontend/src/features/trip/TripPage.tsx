@@ -6,6 +6,7 @@ import { ActionBar } from "../../components/ui/ActionBar";
 import { btn, btnPri, btnSm } from "../../components/ui/buttons";
 import { Dialog, DialogShell } from "../../components/ui/DialogShell";
 import { Pill, ProgressPill } from "../../components/ui/Tag";
+import { bannerHeight } from "../../lib/demoNotice";
 import { GoogleAuthResult } from "../google/GoogleAuthResult";
 import { ConfirmDialog } from "../incident/ConfirmDialog";
 import { type ChatLine, DescribeChat } from "../incident/DescribeChat";
@@ -29,9 +30,10 @@ const QA_SIDE_PAGE =
   "max-lg:[@media(orientation:landscape)_and_(max-height:500px)]:pb-0 max-lg:[@media(orientation:landscape)_and_(max-height:500px)]:pr-[calc(min(45vw,460px)+16px)]";
 const QA_SIDE_HANDLE = "max-lg:[@media(orientation:landscape)_and_(max-height:500px)]:hidden";
 
-// 捲動自動切換（#385）：閱讀線在視窗上緣下方這麼多 px（按「問答」時卡片對齊在 24px，留一點餘地）；
+// 捲動自動切換（#385）：閱讀線在頁首橫幅下緣再往下這麼多 px（按「問答」時卡片對齊在橫幅下 24px，留一點餘地）；
 // 程式觸發的捲動最多等這麼久（ms）才放開自動切換
-const READING_LINE = 48;
+const READING_OFFSET = 48;
+const readingLine = () => bannerHeight() + READING_OFFSET;
 const AUTO_SCROLL_MS = 1200;
 // `scrollTo` 放事故 id 就是捲到那張事故卡；放這個值是捲到「理賠待辦」區塊（#449）
 const TODOS_TARGET = "@todos";
@@ -115,7 +117,7 @@ export function TripPage({
   }, [initialIncidentId, scrollToTodos, trip.incidents]);
   const { done, total } = tripProgress(trip);
 
-  // 事故卡展開、面板拉開後再捲：先等這一輪畫面更新完。問答框固定在上方（top-6），事故卡留同樣的上緣
+  // 事故卡展開、面板拉開後再捲：先等這一輪畫面更新完。問答框固定在橫幅下方 24px，事故卡留同樣的上緣
   useEffect(() => {
     if (!scrollTo) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -135,7 +137,7 @@ export function TripPage({
     };
     const onScrollEnd = () => {
       const top = targetEl()?.getBoundingClientRect().top;
-      if (top === undefined || top <= READING_LINE) release();
+      if (top === undefined || top <= readingLine()) release();
     };
     const timer = window.setTimeout(release, reduce ? 100 : AUTO_SCROLL_MS);
     window.addEventListener("scrollend", onScrollEnd);
@@ -170,14 +172,14 @@ export function TripPage({
       // 這時改取「上緣還在視窗內的最後一張卡」，旅客看到的最後一件事故才選得到
       const cards = [...document.querySelectorAll<HTMLElement>("[data-incident-id]")];
       const summary = summaryRef.current;
-      if (!summary || cards.length === 0 || summary.getBoundingClientRect().bottom <= READING_LINE)
+      if (!summary || cards.length === 0 || summary.getBoundingClientRect().bottom <= readingLine())
         return;
       const atBottom =
         window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
       let current = cards[0];
       for (const el of cards) {
         const top = el.getBoundingClientRect().top;
-        if (atBottom ? top >= window.innerHeight : top > READING_LINE) break;
+        if (atBottom ? top >= window.innerHeight : top > readingLine()) break;
         current = el;
       }
       const id = current?.dataset.incidentId;
@@ -434,7 +436,7 @@ export function TripPage({
         {!locked && selected && (
           <section
             id="trip-qa"
-            className={`flex flex-col gap-4 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:h-[50dvh] max-lg:overflow-y-auto max-lg:rounded-t-[20px] max-lg:bg-paper max-lg:px-4 max-lg:pt-2 max-lg:pb-5 max-lg:shadow-dialog ${QA_SIDE_PANEL} ${
+            className={`flex flex-col gap-4 lg:sticky lg:top-[calc(var(--banner-h)+1.5rem)] lg:col-start-2 lg:row-start-1 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:h-[50dvh] max-lg:overflow-y-auto max-lg:rounded-t-[20px] max-lg:bg-paper max-lg:px-4 max-lg:pt-2 max-lg:pb-5 max-lg:shadow-dialog ${QA_SIDE_PANEL} ${
               qaOpen ? "" : "max-lg:hidden"
             }`}
             aria-label="問答"

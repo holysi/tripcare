@@ -126,7 +126,7 @@ export function MapPanel({
         <p className="m-0 t-caption text-muted">一站一站照順序走</p>
       </div>
       {/* 寬螢幕：標題捲走後，從「全部天數」起固定（頂端與中間欄的橫幅對齊），只有最下面的清單捲動 */}
-      <div className="flex flex-col gap-3 min-[860px]:sticky min-[860px]:top-6 min-[860px]:h-[calc(100vh-3rem)]">
+      <div className="flex flex-col gap-3 min-[860px]:sticky min-[860px]:top-[calc(var(--banner-h)+1.5rem)] min-[860px]:h-[calc(100vh-3rem-var(--banner-h))]">
         <div className="flex shrink-0 flex-col gap-3">
           <div className="flex flex-wrap gap-1.5">
             <Button

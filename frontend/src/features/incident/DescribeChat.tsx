@@ -82,7 +82,7 @@ export function DescribeChat({
     >
       <ChatLog
         minHeight={minHeight}
-        className={`${tall ? "lg:h-[calc(100vh-22rem)] lg:max-h-none lg:min-h-[420px]" : ""} ${
+        className={`${tall ? "lg:h-[calc(100vh-22rem-var(--banner-h))] lg:max-h-none lg:min-h-[420px]" : ""} ${
           fill ? "max-lg:max-h-none max-lg:min-h-0 max-lg:flex-1" : ""
         }`}
         data-testid="messages"

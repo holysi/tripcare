@@ -95,7 +95,7 @@ function LoginPage() {
   const target = safeNext(next);
 
   return (
-    <main className="fixed inset-0 z-10 grid grid-rows-[auto_1fr] overflow-auto bg-paper font-ui md:grid-cols-2 md:grid-rows-1">
+    <main className="fixed inset-x-0 top-(--banner-h) bottom-0 z-10 grid grid-rows-[auto_1fr] overflow-auto bg-paper font-ui md:grid-cols-2 md:grid-rows-1">
       <div className="h-[292px] overflow-hidden md:h-auto">
         <img
           src={illus}
