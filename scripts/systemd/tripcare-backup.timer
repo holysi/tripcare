@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Tripcare database backup twice a day
+
+[Timer]
+# 台灣時間 03:00 與 15:00。一天兩次：監控的「23 小時沒有成功」才不會每天誤報
+OnCalendar=*-*-* 07,19:00:00 UTC
+RandomizedDelaySec=5min
+# VM 停機期間錯過的備份，開機後補做一次
+Persistent=true
+
+[Install]
+WantedBy=timers.target
