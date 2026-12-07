@@ -127,6 +127,19 @@ test("伺服器回 413（太大）：顯示伺服器給的原因", async ({ page
   await expect(page.getByTestId("upload-result")).toHaveText("上傳失敗");
 });
 
+test("入口（Caddy）擋下的 413：顯示看得懂的原因", async ({ page }) => {
+  const id = await setupClaimIncident(page, "err-413-proxy");
+  await page.goto(`/incident/${id}`);
+  // 本文與 docker/caddy/Caddyfile 的 handle_errors 一致（make test-proxy 驗證入口真的回這個）
+  const detail = "上傳的內容超過大小上限，請壓縮或改傳較小的檔案。";
+  await page.route(uploadUrl, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fulfill({ status: 413, json: { detail } });
+  });
+  await page.getByTestId("doc-file").setInputFiles(pdf("延誤證明.pdf"));
+  await expect(page.getByTestId("upload-row")).toContainText(detail, { timeout: SLOW });
+});
+
 test("不設前端逾時：處理很久也不會被畫面自己打斷", async ({ page }) => {
   const id = await setupClaimIncident(page, "err-noabort");
   await page.clock.install();

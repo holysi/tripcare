@@ -20,6 +20,12 @@
 		max_size {$MAX_REQUEST_BODY_BYTES:32505856}
 	}
 
+	# 入口擋下的超大請求附說明，形狀和後端的錯誤一樣（{"detail": "..."}），前端直接顯示。後端自己回的 413 不經過這裡
+	handle_errors 413 {
+		header Content-Type application/json
+		respond `{"detail":"上傳的內容超過大小上限，請壓縮或改傳較小的檔案。"}` 413
+	}
+
 	# route 讓裡面的指令照書寫順序執行：超大請求要在任何轉送之前拒絕
 	route {
 		# 有宣告長度的超大請求直接回 413，不轉給後端

@@ -23,6 +23,9 @@ PROXY_LIMIT = 31 * MIB
 CLAUSE_LIMIT = 30 * MIB
 DOCUMENT_LIMIT = 10 * MIB
 OVERSIZE = PROXY_LIMIT + MIB
+# 入口回 413 的本文
+TOO_LARGE = {"detail": "上傳的內容超過大小上限，請壓縮或改傳較小的檔案。"}
+DB_NAME = "tripcare_proxy_test"
 # 測試時把逾時縮短，不用等正式的秒數
 TIMEOUT_SECONDS = 20
 
@@ -54,11 +57,12 @@ def start_stack() -> int:
     docker(
         *["run", "-d", "--name", f"{RUN}-db", "--network", RUN],
         *["--network-alias", "db", "-e", "POSTGRES_PASSWORD=proxytest"],
+        *["-e", f"POSTGRES_DB={DB_NAME}"],
         "pgvector/pgvector:pg18",
     )
     wait("資料庫", lambda: docker("exec", f"{RUN}-db", "pg_isready", "-h", "db"))
     docker(
-        *["exec", f"{RUN}-db", "psql", "-U", "postgres"],
+        *["exec", f"{RUN}-db", "psql", "-U", "postgres", "-d", DB_NAME],
         *["-c", "CREATE EXTENSION IF NOT EXISTS vector"],
     )
     env = {
@@ -72,7 +76,7 @@ def start_stack() -> int:
         "LLM_PROVIDER": "fake",
         "POSTGRES_SERVER": "db",
         "POSTGRES_PASSWORD": "proxytest",
-        "POSTGRES_DB": "postgres",
+        "POSTGRES_DB": DB_NAME,
     }
     docker(
         *["run", "-d", "--name", f"{RUN}-backend", "--network", RUN],
@@ -146,7 +150,7 @@ class Client:
         finally:
             conn.close()
 
-    def declare(self, path: str, length: int) -> int:
+    def declare(self, path: str, length: int) -> tuple[int, bytes]:
         """只送標頭與開頭幾個位元組：回應來了就表示不必收完本文就拒絕。"""
         conn = self.connect()
         try:
@@ -155,9 +159,10 @@ class Client:
             conn.putheader("Content-Length", str(length))
             conn.endheaders(b"{")
             conn.sock.settimeout(10)
-            return conn.getresponse().status
+            response = conn.getresponse()
+            return response.status, response.read()
         except TimeoutError:
-            return 0
+            return 0, b""
         finally:
             conn.close()
 
@@ -213,6 +218,13 @@ def chunks(data: bytes) -> list[bytes]:
     return [data[i : i + MIB] for i in range(0, len(data), MIB)]
 
 
+def rejected_by_proxy(status: int, reply: bytes) -> bool:
+    try:
+        return status == 413 and json.loads(reply) == TOO_LARGE
+    except ValueError:
+        return False
+
+
 def backend_saw(marker: str) -> bool:
     time.sleep(1)  # 等 access log 寫出
     return marker in docker("logs", f"{RUN}-backend")
@@ -233,7 +245,17 @@ def create_incident(user: Client) -> tuple[str, str]:
     docker("exec", f"{RUN}-backend", "python", "-m", "app.seed", "load")
     sql = "SELECT plan_code, sum_insured FROM plan_premium ORDER BY plan_code, sum_insured"
     rows = docker(
-        "exec", f"{RUN}-db", "psql", "-U", "postgres", "-tAF", " ", "-c", sql
+        "exec",
+        f"{RUN}-db",
+        "psql",
+        "-U",
+        "postgres",
+        "-d",
+        DB_NAME,
+        "-tAF",
+        " ",
+        "-c",
+        sql,
     ).splitlines()
     for row in rows:
         plan_id, amount = row.split()
@@ -320,18 +342,36 @@ def check_oversize(port: int) -> None:
     paths = ["/api/v1/policies", "/mcp", "/line/webhook", "/flower/x", "/spa-route"]
     for path in paths:
         marker = f"declared-{uuid.uuid4().hex}"
-        status = user.declare(f"{path}?{marker}", OVERSIZE)
-        check(f"{path}：宣告超大 Content-Length 立即回 413", status == 413, status)
+        status, reply = user.declare(f"{path}?{marker}", OVERSIZE)
+        check(
+            f"{path}：宣告超大 Content-Length 立即回 413 與說明",
+            rejected_by_proxy(status, reply),
+            (status, reply[:200]),
+        )
         check(f"{path}：超大請求沒有轉給後端", not backend_saw(marker))
 
     body, content_type = multipart(OVERSIZE)
     status, reply = user.request("POST", "/api/v1/policies", chunks(body), content_type)
-    check("超大的 chunked 上傳回 413", status == 413, (status, reply[:200]))
-    for path in ("/api/v1/auth/dev-login", "/line/webhook"):
-        status, reply = user.request("POST", path, chunks(b"0" * OVERSIZE))
-        check(
-            f"{path}：超大的 chunked 本文回 413", status == 413, (status, reply[:200])
-        )
+    check(
+        "超大的 chunked 上傳回 413 與說明",
+        rejected_by_proxy(status, reply),
+        (status, reply[:200]),
+    )
+    status, reply = user.request(
+        "POST", "/api/v1/auth/dev-login", chunks(b"0" * OVERSIZE)
+    )
+    check(
+        "/api/v1/auth/dev-login：超大的 chunked 本文回 413 與說明",
+        rejected_by_proxy(status, reply),
+        (status, reply[:200]),
+    )
+    # LINE webhook 後端自己的上限（1 MiB）比入口小，串流時由後端先回 413
+    status, reply = user.request("POST", "/line/webhook", chunks(b"0" * OVERSIZE))
+    check(
+        "/line/webhook：超大的 chunked 本文回 413",
+        status == 413,
+        (status, reply[:200]),
+    )
 
     # /mcp 沒有存取權杖時後端不讀本文就拒絕
     status, reply = user.request("POST", "/mcp", chunks(b"0" * OVERSIZE))
@@ -341,14 +381,24 @@ def check_oversize(port: int) -> None:
 
     # HTTP/2 沒有 chunked，改用不帶長度的串流（瀏覽器實際走的協定）
     done = subprocess.run(
-        ["curl", "-sk", "--http2", "-X", "POST", "-T", "-", "-o", "/dev/null"]
-        + ["-w", "%{http_code} %{http_version}", "-H", "Content-Type: application/json"]
+        ["curl", "-sk", "--http2", "-X", "POST", "-T", "-"]
+        + [
+            "-w",
+            "\n%{http_code} %{http_version}",
+            "-H",
+            "Content-Type: application/json",
+        ]
         + [f"https://localhost:{port}/api/v1/auth/dev-login"],
         input=b"0" * OVERSIZE,
         capture_output=True,
         timeout=60,
     )
-    check("HTTP/2 超大串流回 413", done.stdout == b"413 2", done.stdout)
+    reply, _, status_line = done.stdout.rpartition(b"\n")
+    check(
+        "HTTP/2 超大串流回 413 與說明",
+        status_line == b"413 2" and rejected_by_proxy(413, reply),
+        done.stdout[:200],
+    )
 
 
 def stalls(port: int, request: bytes) -> bool:

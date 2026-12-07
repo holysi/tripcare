@@ -100,7 +100,7 @@ test: ## 執行後端測試（只連 gae265_03_group_project_test 資料庫）
 
 .PHONY: test-proxy
 test-proxy: ## 在真的 Caddy 與後端 image 上驗證請求大小與逾時限制（起用完即丟的容器，需要 docker）
-	python3 scripts/test_proxy_limits.py
+	uv run python scripts/test_proxy_limits.py
 
 .PHONY: test-mail
 test-mail: ## 用 .env 的 SMTP 設定真的寄一封提醒信測試信（make test-mail to=<信箱>；換成專用 Gmail 的設定就是測正式寄信）
