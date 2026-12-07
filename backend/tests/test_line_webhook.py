@@ -115,6 +115,81 @@ async def test_only_post_is_allowed(http: AsyncClient):
     assert (await http.get(PATH)).status_code == 405
 
 
+# ---- 請求大小上限（#5）----
+
+
+def limit_to(monkeypatch: pytest.MonkeyPatch, size: int) -> None:
+    monkeypatch.setattr(settings, "LINE_WEBHOOK_MAX_BYTES", size)
+
+
+async def test_oversized_request_is_rejected_before_events(
+    http: AsyncClient, line: FakeLineClient, monkeypatch: pytest.MonkeyPatch
+):
+    body = webhook_body(user_message("說明", event_id="e1"))
+    limit_to(monkeypatch, len(body) - 1)
+    response = await http.post(PATH, content=body, headers=signed_headers(body))
+    assert response.status_code == 413
+    assert response.json() == {"error": "payload_too_large"}
+    assert line.replies == []
+
+
+async def test_streamed_oversized_request_stops_reading_early(
+    http: AsyncClient, line: FakeLineClient, monkeypatch: pytest.MonkeyPatch
+):
+    """沒有 Content-Length 的串流請求：超過上限就不再往下讀。"""
+    limit_to(monkeypatch, 100)
+    sent: list[int] = []
+
+    async def chunks() -> AsyncGenerator[bytes]:
+        for index in range(1000):
+            sent.append(index)
+            yield b"x" * 60
+
+    response = await http.post(PATH, content=chunks())
+    assert "content-length" not in response.request.headers
+    assert response.status_code == 413
+    assert len(sent) == 2  # 第二塊就超過 100 位元組
+    assert line.replies == []
+
+
+async def test_request_at_the_limit_is_processed(
+    http: AsyncClient, line: FakeLineClient, monkeypatch: pytest.MonkeyPatch
+):
+    body = webhook_body(user_message("說明", event_id="e1"))
+    limit_to(monkeypatch, len(body))
+
+    async def chunks() -> AsyncGenerator[bytes]:
+        yield body[:10]
+        yield body[10:]
+
+    response = await http.post(PATH, content=chunks(), headers=signed_headers(body))
+    assert response.status_code == 200
+    assert len(line.replies) == 1
+
+
+async def test_oversized_request_content_is_not_logged_or_echoed(
+    http: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    body = webhook_body(user_message("機密內容", event_id="e1", user_id="Usecret"))
+    headers = signed_headers(body)
+    limit_to(monkeypatch, 10)
+    response = await http.post(PATH, content=body, headers=headers)
+    assert response.status_code == 413
+    for secret in ("機密內容", "Usecret", headers["X-Line-Signature"]):
+        assert secret not in response.text
+        assert secret not in caplog.text
+
+
+async def test_oversized_request_is_404_when_disabled(
+    http: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    limit_to(monkeypatch, 10)
+    monkeypatch.setattr(settings, "LINE_CHANNEL_SECRET", SecretStr(""))
+    assert (await http.post(PATH, content=b"x" * 100)).status_code == 404
+
+
 # ---- 一對一 ----
 
 

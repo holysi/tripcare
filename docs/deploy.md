@@ -216,6 +216,17 @@ IMAGE_TAG=$(git rev-parse HEAD) docker compose -f compose.prod.yaml ps
 | GitHub 登入 GCP 失敗 | 工作要在 `production` environment、repo 要和 Workload Identity provider 的條件一致 |
 | Host key verification failed | VM 重建過：更新 `DEPLOY_KNOWN_HOSTS` |
 
+## LINE webhook 的請求大小上限
+
+後端在驗簽前最多讀 `LINE_WEBHOOK_MAX_BYTES`（預設 1048576 位元組 = 1 MiB），超過回 413，有沒有 `Content-Length` 都一樣。要調整就改 VM 的 `.env` 後重新部署。
+
+部署後只做小量驗證，不做壓力測試。LINE 有啟用時，送一個剛超過預設上限的請求，應回 413；沒啟用時同一個指令回 404：
+
+```bash
+head -c 1048577 /dev/zero | curl -s -o /dev/null -w '%{http_code}
+' --data-binary @- https://<網域>/line/webhook
+```
+
 ## 提醒信（Celery）
 
 決策見 [ADR-0031](adr/0031-reminder-email-with-celery-redis.md)。正式環境多三個服務，都不對外開 port：`redis`（佇列，不保存資料）、`worker`（寄信）、`beat`（每 10 分鐘排一次掃描）。三個都用 backend 的 image，部署時一起更新。

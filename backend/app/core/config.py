@@ -138,6 +138,8 @@ class Settings(BaseSettings):
     # LINE bot 轉接層（ADR-0033）：兩個都設定才啟用，沒設時 /line/webhook 回 404
     LINE_CHANNEL_SECRET: SecretStr = SecretStr("")
     LINE_CHANNEL_ACCESS_TOKEN: SecretStr = SecretStr("")
+    # /line/webhook 的請求本文上限（位元組）：驗簽前最多讀這麼多，超過回 413
+    LINE_WEBHOOK_MAX_BYTES: int = 1024 * 1024
     # 綁定碼防暴力猜測：同一個 LINE userId 在視窗內最多傳錯幾次；全部 LINE 帳號合計的上限（防多帳號輪流猜）
     LINE_BIND_MAX_FAILURES: int = 5
     LINE_BIND_FAILURE_WINDOW_MINUTES: int = 10
