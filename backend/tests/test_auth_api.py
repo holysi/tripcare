@@ -1,4 +1,4 @@
-"""使用者登入（ADR-0008）：dev-login、session 與 current_user。"""
+"""使用者登入（ADR-0020、ADR-0037）：dev-login、session 與 current_user。"""
 
 import base64
 import hashlib
@@ -192,8 +192,7 @@ async def test_session_of_a_deleted_user_is_rejected(
 async def test_a_tampered_session_cookie_is_rejected(auth_client: AsyncClient) -> None:
     await auth_client.post("/auth/dev-login", json={"email": "a@x.com"})
     value = auth_client.cookies["session"]
-    auth_client.cookies.clear()
-    auth_client.cookies.set("session", value[:-4] + "AAAA")  # 簽章對不上
+    use_cookie(auth_client, value[:-4] + "AAAA")  # 簽章對不上
     assert (await auth_client.get("/auth/me")).status_code == 401
 
 
@@ -207,16 +206,20 @@ async def dev_login_cookie(client: AsyncClient, email: str = "a@x.com") -> str:
     return client.cookies["session"]
 
 
-async def me_with_cookie(client: AsyncClient, cookie: str) -> int:
-    """帶著指定的 cookie 打受保護端點（模擬複製走的 cookie）。"""
+def use_cookie(client: AsyncClient, cookie: str) -> None:
+    """讓 client 只帶指定的 cookie（模擬複製走的 cookie）。"""
     client.cookies.clear()
     client.cookies.set("session", cookie)
+
+
+async def me_with_cookie(client: AsyncClient, cookie: str) -> int:
+    """帶著指定的 cookie 打受保護端點。"""
+    use_cookie(client, cookie)
     return (await client.get("/auth/me")).status_code
 
 
 async def logout_with_cookie(client: AsyncClient, cookie: str) -> int:
-    client.cookies.clear()
-    client.cookies.set("session", cookie)
+    use_cookie(client, cookie)
     return (await client.post("/auth/logout")).status_code
 
 

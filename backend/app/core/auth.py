@@ -8,8 +8,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
-from sqlalchemy import delete
-from sqlmodel import col, select
+from sqlmodel import col, delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings, settings
@@ -34,6 +33,11 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _session_token(request: Request) -> str | None:
+    token = request.session.get(_TOKEN_KEY)
+    return token if isinstance(token, str) else None
+
+
 async def start_session(db: AsyncSession, request: Request, user: User) -> None:
     """登入：建立一個新的 session，並換掉 cookie 裡原有的內容（含它原本的 session）。"""
     await end_session(db, request)
@@ -55,8 +59,8 @@ async def start_session(db: AsyncSession, request: Request, user: User) -> None:
 
 async def session_user(db: AsyncSession, request: Request) -> User | None:
     """cookie 對應的使用者；沒有憑證、已撤銷、已過期或使用者不在了都回 None。"""
-    token = request.session.get(_TOKEN_KEY)
-    if not isinstance(token, str):
+    token = _session_token(request)
+    if token is None:
         return None
     return (
         await db.exec(
@@ -72,8 +76,8 @@ async def session_user(db: AsyncSession, request: Request) -> User | None:
 
 async def end_session(db: AsyncSession, request: Request) -> None:
     """撤銷 cookie 目前的 session 並清空 cookie；沒有 session 時什麼都不做。"""
-    token = request.session.get(_TOKEN_KEY)
-    if isinstance(token, str):
+    token = _session_token(request)
+    if token is not None:
         await db.exec(
             delete(UserSession).where(col(UserSession.token_hash) == _digest(token))
         )

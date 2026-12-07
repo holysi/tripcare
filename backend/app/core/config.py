@@ -108,7 +108,7 @@ class Settings(BaseSettings):
     # 檔案不會真的存到任何地方；ENVIRONMENT=production 時打開會直接報錯
     DOCUMENT_DEV_FAKE_STORAGE: bool = False
 
-    # 使用者登入（ADR-0008）：session 簽章密鑰
+    # 使用者登入（ADR-0020、ADR-0037）：session 簽章密鑰
     SESSION_SECRET: SecretStr | None = None
     # 測試登入，只有非 production 且明確打開才有效
     DEV_LOGIN_ENABLED: bool = False

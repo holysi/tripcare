@@ -18,7 +18,25 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## 切換到伺服器端 session（ADR-0037）
 
-含 `user_session` 資料表的版本部署後，所有既有使用者要重新登入一次（舊的簽章 cookie 不再有效），部署前先告知。部署後用自己的帳號做非破壞性驗證：登入、複製 cookie、登出，再帶該 cookie 打 `/api/v1/auth/me` 應回 401。
+含 `user_session` 資料表的版本部署後，所有既有使用者要重新登入一次（舊的簽章 cookie 不再有效），部署前先告知。部署後用自己的帳號做非破壞性驗證（只會撤銷這次測試登入的 session）：
+
+1. 開無痕視窗登入正式站，在開發者工具的 Application → Cookies 複製 `session` 的值。這個值等同登入憑證，不要貼到指令列、聊天或文件裡。
+2. 在 bash 執行下面指令，提示出現後貼上（畫面不顯示，也不會進 shell 歷史與行程清單）：
+
+```bash
+read -rsp 'session cookie: ' C; echo
+check() { printf 'cookie = "session=%s"\n' "$C" | curl -K - -s -o /dev/null -w '%{http_code}\n' https://<網域>/api/v1/auth/me; }
+check   # 登出前應為 200
+```
+
+3. 回無痕視窗按登出，再執行：
+
+```bash
+check   # 登出後應為 401
+unset C; unset -f check
+```
+
+不要加 `curl -v` 或 `set -x`，它們會印出 cookie。
 
 ## 首次架設
 
@@ -226,7 +244,7 @@ Caddy（`docker/caddy/Caddyfile`）在公開入口限制請求，超過的不會
 
 | `.env` 設定 | 預設 | 超過時 |
 | --- | --- | --- |
-| `MAX_REQUEST_BODY_BYTES` | `32505856`（31 MiB） | 回 413 |
+| `MAX_REQUEST_BODY_BYTES` | `32505856`（31 MiB） | 回 413 與 `{"detail": "上傳的內容超過大小上限…"}` |
 | `REQUEST_HEADER_TIMEOUT` | `10s` | 中斷連線 |
 | `REQUEST_READ_TIMEOUT` | `5m`（含本文，30 MiB 上傳約需 0.9 Mbps 以上） | 中斷請求 |
 
