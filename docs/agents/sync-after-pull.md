@@ -71,7 +71,7 @@ docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$PO
 (cd backend && uv run alembic heads)
 ```
 
-`make seed` 成功後的筆數（2026-11-04）：險種 39、條文 677、向量 677、方案保費 399、保障明細 935、保單代碼對照 20、事故類型 9（含「其他」）、待辦範本 31。筆數不對就看 `make seed` 的輸出與 `backend/data/` 有沒有被改到。
+`make seed` 成功後的筆數（2026-12-07）：險種 39、條文 677、向量 677、方案保費 399、保障明細 935、保單代碼對照 20、事故類型 9（含「其他」）、待辦範本 25。筆數不對就看 `make seed` 的輸出與 `backend/data/` 有沒有被改到。
 
 ## 5. 資料庫壞了或要重做
 
