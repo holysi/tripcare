@@ -35,6 +35,8 @@ export const authMe = <ThrowOnError extends boolean = false>(options?: Options<A
 
 /**
  * Auth Logout
+ *
+ * 只撤銷這個 session；其他裝置、Google 授權與存取權杖不受影響。
  */
 export const authLogout = <ThrowOnError extends boolean = false>(options?: Options<AuthLogoutData, ThrowOnError>): RequestResult<AuthLogoutResponses, unknown, ThrowOnError> => (options?.client ?? client).post<AuthLogoutResponses, unknown, ThrowOnError>({ url: '/api/v1/auth/logout', ...options });
 
