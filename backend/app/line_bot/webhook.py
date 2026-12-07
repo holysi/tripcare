@@ -4,7 +4,7 @@
 - 不會進 OpenAPI，所以不會有 operationId 衝突，前端 client 也不必重新產生
 - 這是給 LINE 平台打的端點，不是給前端用的 API，不在 `/api/v1` 底下
 
-處理順序：沒設定頻道 → 404；用原始 body 驗 `X-Line-Signature`（HMAC-SHA256、base64、常數時間比對），
+處理順序：沒設定頻道 → 404；本文超過 `LINE_WEBHOOK_MAX_BYTES` → 413（驗簽前就停止讀取）；用原始 body 驗 `X-Line-Signature`（HMAC-SHA256、base64、常數時間比對），
 錯誤或缺少 → 401；之後一律回 200（LINE 的 Verify 請求 events 是空陣列，也回 200）。
 單一事件處理出錯只記 log，不影響其他事件，也不讓 LINE 因非 200 而重送。
 """
@@ -57,6 +57,16 @@ def verify_signature(body: bytes, signature: str | None, channel_secret: str) ->
     return hmac.compare_digest(sign(body, channel_secret), signature)
 
 
+async def read_limited(request: Request, limit: int) -> bytes | None:
+    """邊收邊算地讀本文，超過 `limit` 就停手回 None；不靠 Content-Length（可能沒給或不實）。"""
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            return None
+        body += chunk
+    return bytes(body)
+
+
 def default_line_client() -> LineClient:
     return HttpLineClient(settings.LINE_CHANNEL_ACCESS_TOKEN.get_secret_value())
 
@@ -88,7 +98,10 @@ class LineWebhook:
     async def endpoint(self, request: Request) -> Response:
         if not settings.line_enabled:
             return JSONResponse({"error": "not_found"}, status_code=404)
-        body = await request.body()
+        body = await read_limited(request, settings.LINE_WEBHOOK_MAX_BYTES)
+        if body is None:
+            logger.warning("LINE webhook 的請求超過大小上限，已拒絕")
+            return JSONResponse({"error": "payload_too_large"}, status_code=413)
         secret = settings.LINE_CHANNEL_SECRET.get_secret_value()
         if not verify_signature(body, request.headers.get(SIGNATURE_HEADER), secret):
             return JSONResponse({"error": "invalid_signature"}, status_code=401)

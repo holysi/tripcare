@@ -90,7 +90,7 @@ LINE bot 轉接層（[ADR-0033](../adr/0033-line-bot-adapter-over-mcp.md)）讓�
    LINE_CHANNEL_SECRET=<Channel secret>
    LINE_CHANNEL_ACCESS_TOKEN=<Channel access token>
    ```
-   兩個都填才啟用；沒填時 `/line/webhook` 回 404、帳號頁不顯示「綁定 LINE」。選用：`LINE_BIND_MAX_FAILURES`、`LINE_BIND_FAILURE_WINDOW_MINUTES`、`LINE_BIND_GLOBAL_MAX_FAILURES`（防暴力猜測，預設 5／10 分鐘／100）。
+   兩個都填才啟用；沒填時 `/line/webhook` 回 404、帳號頁不顯示「綁定 LINE」。選用：`LINE_BIND_MAX_FAILURES`、`LINE_BIND_FAILURE_WINDOW_MINUTES`、`LINE_BIND_GLOBAL_MAX_FAILURES`（防暴力猜測，預設 5／10 分鐘／100）、`LINE_WEBHOOK_MAX_BYTES`（webhook 本文上限，預設 1048576 位元組，超過回 413）。
 2. **重開 `make up`**：compose 只在啟動時讀 `.env`，改了不重開，容器看不到新設定。
 3. 拉了新程式後先 `make migrate`（`line_event`、`line_binding`、`line_bind_code`、`line_bind_failure` 四張表，見 [sync-after-pull](sync-after-pull.md)）。
 4. 確認路由有在：`curl -i -X POST http://localhost:8000/line/webhook` 沒設定 LINE 時是 404；設定後沒有簽章是 `401`。
