@@ -51,7 +51,7 @@ app = FastAPI(
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     generate_unique_id_function=_operation_id_from_route_name,
 )
-# 簽章的 httpOnly cookie 當 session（ADR-0008）；SameSite=Lax 讓跨站的 POST 帶不到 cookie
+# 簽章的 httpOnly cookie 放 session 憑證（ADR-0037）；SameSite=Lax 讓跨站的 POST 帶不到 cookie
 app.add_middleware(
     SessionMiddleware,
     secret_key=session_secret(),

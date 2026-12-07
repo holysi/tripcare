@@ -16,6 +16,28 @@
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+## 切換到伺服器端 session（ADR-0037）
+
+含 `user_session` 資料表的版本部署後，所有既有使用者要重新登入一次（舊的簽章 cookie 不再有效），部署前先告知。部署後用自己的帳號做非破壞性驗證（只會撤銷這次測試登入的 session）：
+
+1. 開無痕視窗登入正式站，在開發者工具的 Application → Cookies 複製 `session` 的值。這個值等同登入憑證，不要貼到指令列、聊天或文件裡。
+2. 在 bash 執行下面指令，提示出現後貼上（畫面不顯示，也不會進 shell 歷史與行程清單）：
+
+```bash
+read -rsp 'session cookie: ' C; echo
+check() { printf 'cookie = "session=%s"\n' "$C" | curl -K - -s -o /dev/null -w '%{http_code}\n' https://<網域>/api/v1/auth/me; }
+check   # 登出前應為 200
+```
+
+3. 回無痕視窗按登出，再執行：
+
+```bash
+check   # 登出後應為 401
+unset C; unset -f check
+```
+
+不要加 `curl -v` 或 `set -x`，它們會印出 cookie。
+
 ## 首次架設
 
 需要：GCP 專案（已啟用帳單，操作者是 Owner 或同等權限）、一個可以改 DNS 的網域、本機的 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)。含部署腳本的版本要先合併到 main（VM 會 clone main）。
@@ -215,6 +237,36 @@ IMAGE_TAG=$(git rev-parse HEAD) docker compose -f compose.prod.yaml ps
 | `compute.instances.get` 權限錯誤 | 確認 `tripcare-deploy` 在這台 VM 上有 `roles/compute.viewer` |
 | GitHub 登入 GCP 失敗 | 工作要在 `production` environment、repo 要和 Workload Identity provider 的條件一致 |
 | Host key verification failed | VM 重建過：更新 `DEPLOY_KNOWN_HOSTS` |
+
+## 請求限制
+
+Caddy（`docker/caddy/Caddyfile`）在公開入口限制請求，超過的不會整份轉給後端。後端各上傳端點自己的大小、型態與權限檢查照舊。
+
+| `.env` 設定 | 預設 | 超過時 |
+| --- | --- | --- |
+| `MAX_REQUEST_BODY_BYTES` | `32505856`（31 MiB） | 回 413 與 `{"detail": "上傳的內容超過大小上限…"}` |
+| `REQUEST_HEADER_TIMEOUT` | `10s` | 中斷連線 |
+| `REQUEST_READ_TIMEOUT` | `5m`（含本文，30 MiB 上傳約需 0.9 Mbps 以上） | 中斷請求 |
+
+- 有 `Content-Length` 的超大請求直接回 413，不轉給後端。沒有的（串流）讀到上限就中斷並回 413；後端沒讀本文就拒絕時（例如沒有存取權杖的 `/mcp`），回後端的狀態碼。
+- 調高 `INGEST_MAX_UPLOAD_MB` 或 `POLICY_MAX_UPLOAD_MB` 時，`MAX_REQUEST_BODY_BYTES` 要跟著調到至少大 1 MiB。
+- 改完要重建 Caddy：`IMAGE_TAG=$(git rev-parse HEAD) docker compose -f compose.prod.yaml up -d caddy`
+- 本機驗證：`make test-proxy`（起用完即丟的資料庫、後端與 Caddy，需要 docker）。
+- 正式環境只做小量檢查，不做大流量測試。下面的指令只宣告長度、實際只送 1 個位元組，應回 `413`；再確認 `/api/v1/health` 回 200：
+
+```bash
+curl --http1.1 -s -o /dev/null -w "%{http_code}\n" --max-time 10 -X POST -H "Content-Length: 40000000" --data-binary x https://<網域>/api/v1/policies
+```
+
+## LINE webhook 的請求大小上限
+
+後端在驗簽前最多讀 `LINE_WEBHOOK_MAX_BYTES`（預設 1048576 位元組 = 1 MiB），超過回 413，有沒有 `Content-Length` 都一樣。要調整就改 VM 的 `.env` 後重新部署。
+
+部署後只做小量驗證，不做壓力測試。LINE 有啟用時，送一個剛超過預設上限的請求，應回 413；沒啟用時同一個指令回 404：
+
+```bash
+head -c 1048577 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' --data-binary @- https://<網域>/line/webhook
+```
 
 ## 提醒信（Celery）
 

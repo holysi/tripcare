@@ -304,3 +304,43 @@ async def test_folder_failure_keeps_the_grant_and_retries_next_time(
     assert (await google_redirects_back(client, state)).endswith("google_auth=granted")
     [grant] = await grants(session)
     assert grant.drive_folder_id == "folder-1"
+
+
+# ---- 登出撤銷 session ----
+
+
+async def test_replayed_cookie_after_logout_cannot_finish_authorization(
+    client: AsyncClient, fake_google: FakeGoogleOAuthClient, session: AsyncSession
+) -> None:
+    await log_in_with_google(client, fake_google, sub="sub-1")
+    state = await start_authorize(client)
+    copied = client.cookies["session"]  # 帶著進行中授權的 state
+    await client.post("/auth/logout")
+    client.cookies.clear()
+    client.cookies.set("session", copied)
+    fake_google.tokens = google_tokens(
+        sub="sub-1", scopes=(*LOGIN, DRIVE_SCOPE), refresh_token="rt"
+    )
+
+    assert (await client.get("/auth/me")).status_code == 401
+    assert (await google_redirects_back(client, state)).endswith(
+        "google_auth=state_mismatch"
+    )
+    assert await grant_count(session) == 0
+
+
+async def test_logout_keeps_the_google_grant(
+    client: AsyncClient, fake_google: FakeGoogleOAuthClient, session: AsyncSession
+) -> None:
+    await log_in_with_google(client, fake_google, sub="sub-1")
+    state = await start_authorize(client)
+    fake_google.tokens = google_tokens(
+        sub="sub-1", scopes=(*LOGIN, DRIVE_SCOPE), refresh_token="rt"
+    )
+    await google_redirects_back(client, state)
+
+    await client.post("/auth/logout")
+
+    [grant] = await grants(session)
+    assert grant.status == "active"
+    assert fake_google.revoked == []

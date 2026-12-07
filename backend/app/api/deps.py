@@ -1,9 +1,9 @@
-import uuid
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.core.auth import session_user
 from app.core.config import settings
 from app.core.db import get_session
 from app.core.google_oauth import GoogleOAuthClient, HttpGoogleOAuthClient
@@ -13,15 +13,9 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
 async def current_user(request: Request, session: SessionDep) -> User:
-    """目前登入的使用者；沒登入、session 壞掉、或使用者已被刪除都回 401。
+    """目前登入的使用者；沒登入、session 無效（撤銷、過期、舊格式）或使用者已被刪除都回 401。
     測試用 `app.dependency_overrides[current_user]` 換身分。"""
-    user = None
-    try:
-        user_id = uuid.UUID(str(request.session.get("user_id")))
-    except ValueError:
-        pass
-    else:
-        user = await session.get(User, user_id)
+    user = await session_user(session, request)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "未登入")
     return user

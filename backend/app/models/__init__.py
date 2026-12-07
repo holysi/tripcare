@@ -38,6 +38,7 @@ from app.models.plan_data import PlanBenefit, PlanPremium
 from app.models.policy import Policy, PolicyAddon
 from app.models.reminder import ReminderLetter
 from app.models.user import Identity, User
+from app.models.user_session import UserSession
 
 __all__ = [
     "AssistantSayTranslation",
@@ -78,5 +79,6 @@ __all__ = [
     "SQLModel",
     "TodoTemplate",
     "User",
+    "UserSession",
     "conversation_has_source",
 ]
