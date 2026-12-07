@@ -1,35 +1,59 @@
+{
+	servers {
+		# 請求的逾時（docs/deploy.md「請求限制」）：只限制「收請求」，不限制回應，SSE 與 MCP 的長回應不受影響
+		timeouts {
+			read_header {$REQUEST_HEADER_TIMEOUT:10s}
+			read_body {$REQUEST_READ_TIMEOUT:5m}
+			idle 2m
+		}
+	}
+}
+
 # DOMAIN 是真實網域時，Caddy 自動向 Let's Encrypt 申請憑證（VM 的 80、443 要對外開放）；
 # 本機驗證用 localhost，憑證由 Caddy 內建 CA 簽發（瀏覽器會警告，curl 用 -k）
 {$DOMAIN:localhost} {
 	encode
 
-	handle /api/* {
-		reverse_proxy backend:8000
+	# 請求大小上限（docs/deploy.md「請求限制」）：要大於後端最大的檔案上限（INGEST_MAX_UPLOAD_MB=30）加 multipart 開銷。
+	# 沒有 Content-Length 的串流請求在讀到上限時中斷。單位是位元組，預設 31 MiB
+	request_body {
+		max_size {$MAX_REQUEST_BODY_BYTES:32505856}
 	}
 
-	# MCP 伺服器（ADR-0032、0034）：外部 AI 助理用存取權杖連的端點。不在 /api/v1 底下，沒有這段會落到下面的 SPA 回 HTML
-	@mcp path /mcp /mcp/*
-	handle @mcp {
-		reverse_proxy backend:8000 {
-			flush_interval -1
+	# route 讓裡面的指令照書寫順序執行：超大請求要在任何轉送之前拒絕
+	route {
+		# 有宣告長度的超大請求直接回 413，不轉給後端
+		@declared_too_large expression `{http.request.header.Content-Length} != "" && int({http.request.header.Content-Length}) > {$MAX_REQUEST_BODY_BYTES:32505856}`
+		error @declared_too_large 413
+
+		handle /api/* {
+			reverse_proxy backend:8000
 		}
-	}
 
-	# LINE bot 的 webhook（ADR-0033）：LINE 平台打過來，驗簽在後端
-	handle /line/webhook {
-		reverse_proxy backend:8000
-	}
+		# MCP 伺服器（ADR-0032、0034）：外部 AI 助理用存取權杖連的端點。不在 /api/v1 底下，沒有這段會落到下面的 SPA 回 HTML
+		@mcp path /mcp /mcp/*
+		handle @mcp {
+			reverse_proxy backend:8000 {
+				flush_interval -1
+			}
+		}
 
-	# Flower（ADR-0031）：看提醒信的背景工作；帳號密碼由 Flower 檢查（.env 的 FLOWER_BASIC_AUTH）
-	redir /flower /flower/ 308
-	handle /flower/* {
-		reverse_proxy flower:5555
-	}
+		# LINE bot 的 webhook（ADR-0033）：LINE 平台打過來，驗簽在後端
+		handle /line/webhook {
+			reverse_proxy backend:8000
+		}
 
-	# SPA：找不到的路徑都回 index.html，深層路由重新整理不會 404
-	handle {
-		root * /srv
-		try_files {path} /index.html
-		file_server
+		# Flower（ADR-0031）：看提醒信的背景工作；帳號密碼由 Flower 檢查（.env 的 FLOWER_BASIC_AUTH）
+		redir /flower /flower/ 308
+		handle /flower/* {
+			reverse_proxy flower:5555
+		}
+
+		# SPA：找不到的路徑都回 index.html，深層路由重新整理不會 404
+		handle {
+			root * /srv
+			try_files {path} /index.html
+			file_server
+		}
 	}
 }
