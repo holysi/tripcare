@@ -1,0 +1,2 @@
+# 工作目錄一律用 LF（Windows 的 core.autocrlf=true 會讓 shell 腳本與 Biome 檢查失敗）
+* text=auto eol=lf
