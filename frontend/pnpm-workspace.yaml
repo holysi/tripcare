@@ -3,3 +3,7 @@
 supportedArchitectures:
   os: [current, linux]
   cpu: [current]
+# Dependabot 安全修補：@hey-api/* 把這兩個套件鎖在有漏洞的版本，上游更新後移除
+overrides:
+  cross-spawn: 7.1.2
+  js-yaml: 4.3.2
