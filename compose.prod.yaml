@@ -123,6 +123,10 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-localhost}
+      # 請求大小與逾時（docs/deploy.md「請求限制」）
+      MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-32505856}
+      REQUEST_HEADER_TIMEOUT: ${REQUEST_HEADER_TIMEOUT:-10s}
+      REQUEST_READ_TIMEOUT: ${REQUEST_READ_TIMEOUT:-5m}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
