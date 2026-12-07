@@ -220,6 +220,26 @@ IMAGE_TAG=$(git rev-parse HEAD) docker compose -f compose.prod.yaml ps
 | GitHub 登入 GCP 失敗 | 工作要在 `production` environment、repo 要和 Workload Identity provider 的條件一致 |
 | Host key verification failed | VM 重建過：更新 `DEPLOY_KNOWN_HOSTS` |
 
+## 請求限制
+
+Caddy（`docker/caddy/Caddyfile`）在公開入口限制請求，超過的不會整份轉給後端。後端各上傳端點自己的大小、型態與權限檢查照舊。
+
+| `.env` 設定 | 預設 | 超過時 |
+| --- | --- | --- |
+| `MAX_REQUEST_BODY_BYTES` | `32505856`（31 MiB） | 回 413 |
+| `REQUEST_HEADER_TIMEOUT` | `10s` | 中斷連線 |
+| `REQUEST_READ_TIMEOUT` | `5m`（含本文，30 MiB 上傳約需 0.9 Mbps 以上） | 中斷請求 |
+
+- 有 `Content-Length` 的超大請求直接回 413，不轉給後端。沒有的（串流）讀到上限就中斷並回 413；後端沒讀本文就拒絕時（例如沒有存取權杖的 `/mcp`），回後端的狀態碼。
+- 調高 `INGEST_MAX_UPLOAD_MB` 或 `POLICY_MAX_UPLOAD_MB` 時，`MAX_REQUEST_BODY_BYTES` 要跟著調到至少大 1 MiB。
+- 改完要重建 Caddy：`IMAGE_TAG=$(git rev-parse HEAD) docker compose -f compose.prod.yaml up -d caddy`
+- 本機驗證：`make test-proxy`（起用完即丟的資料庫、後端與 Caddy，需要 docker）。
+- 正式環境只做小量檢查，不做大流量測試。下面的指令只宣告長度、實際只送 1 個位元組，應回 `413`；再確認 `/api/v1/health` 回 200：
+
+```bash
+curl --http1.1 -s -o /dev/null -w "%{http_code}\n" --max-time 10 -X POST -H "Content-Length: 40000000" --data-binary x https://<網域>/api/v1/policies
+```
+
 ## 提醒信（Celery）
 
 決策見 [ADR-0031](adr/0031-reminder-email-with-celery-redis.md)。正式環境多三個服務，都不對外開 port：`redis`（佇列，不保存資料）、`worker`（寄信）、`beat`（每 10 分鐘排一次掃描）。三個都用 backend 的 image，部署時一起更新。
