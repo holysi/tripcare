@@ -1,14 +1,18 @@
 """使用者登入（ADR-0008）：dev-login、session 與 current_user。"""
 
+import base64
+import hashlib
+import json
 from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
 from app.api.main import build_api_router
+from app.core import auth
 from app.core.config import Settings, settings
 from app.core.db import get_session
-from app.models import User
-from fastapi import FastAPI
+from app.models import User, UserSession
+from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -191,3 +195,125 @@ async def test_a_tampered_session_cookie_is_rejected(auth_client: AsyncClient) -
     auth_client.cookies.clear()
     auth_client.cookies.set("session", value[:-4] + "AAAA")  # 簽章對不上
     assert (await auth_client.get("/auth/me")).status_code == 401
+
+
+# ---- 可撤銷的 session ----
+
+
+async def dev_login_cookie(client: AsyncClient, email: str = "a@x.com") -> str:
+    """以測試登入拿到一個新的 session cookie（等於一台新裝置）。"""
+    client.cookies.clear()
+    await client.post("/auth/dev-login", json={"email": email})
+    return client.cookies["session"]
+
+
+async def me_with_cookie(client: AsyncClient, cookie: str) -> int:
+    """帶著指定的 cookie 打受保護端點（模擬複製走的 cookie）。"""
+    client.cookies.clear()
+    client.cookies.set("session", cookie)
+    return (await client.get("/auth/me")).status_code
+
+
+async def logout_with_cookie(client: AsyncClient, cookie: str) -> int:
+    client.cookies.clear()
+    client.cookies.set("session", cookie)
+    return (await client.post("/auth/logout")).status_code
+
+
+async def test_logout_revokes_only_that_session(auth_client: AsyncClient) -> None:
+    laptop = await dev_login_cookie(auth_client)
+    phone = await dev_login_cookie(auth_client)
+    assert laptop != phone
+
+    assert await logout_with_cookie(auth_client, laptop) == 204
+
+    assert await me_with_cookie(auth_client, laptop) == 401  # 複製的 cookie 不能重放
+    assert await me_with_cookie(auth_client, phone) == 200
+    assert await logout_with_cookie(auth_client, laptop) == 204  # 重複登出沒事
+    assert await me_with_cookie(auth_client, phone) == 200
+
+
+async def test_an_expired_session_is_rejected(
+    auth_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 只讓伺服器端的期限過期；cookie 的簽章仍在有效期內
+    monkeypatch.setattr(auth, "SESSION_MAX_AGE", -1)
+    cookie = await dev_login_cookie(auth_client)
+    assert await me_with_cookie(auth_client, cookie) == 401
+
+
+async def test_a_legacy_signed_cookie_is_rejected(
+    engine: AsyncEngine, session: AsyncSession
+) -> None:
+    """切換前的 cookie 只有簽章過的 user_id：簽章正確也不算登入。"""
+    app = make_app()
+
+    @app.get("/issue-legacy-cookie")
+    async def issue(request: Request, user_id: str) -> None:
+        request.session["user_id"] = user_id
+
+    async def override_get_session() -> AsyncGenerator[AsyncSession]:
+        async with AsyncSession(engine, expire_on_commit=False) as db:
+            yield db
+
+    app.dependency_overrides[get_session] = override_get_session
+    user = User(email="old@x.com")
+    session.add(user)
+    await session.commit()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        await client.get("/issue-legacy-cookie", params={"user_id": str(user.id)})
+        assert client.cookies["session"]
+        me = await client.get(f"{settings.API_V1_STR}/auth/me")
+
+    assert me.status_code == 401
+
+
+async def test_logging_in_again_replaces_this_browsers_session(
+    auth_client: AsyncClient,
+) -> None:
+    first = await dev_login_cookie(auth_client)
+    await auth_client.post(
+        "/auth/dev-login", json={"email": "a@x.com"}
+    )  # 帶著舊 cookie
+    assert await me_with_cookie(auth_client, first) == 401
+
+
+async def test_login_clears_out_expired_sessions(
+    auth_client: AsyncClient,
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with monkeypatch.context() as m:
+        m.setattr(auth, "SESSION_MAX_AGE", -1)
+        await dev_login_cookie(auth_client, "stale@x.com")
+    live = await dev_login_cookie(auth_client, "live@x.com")
+    await dev_login_cookie(auth_client, "new@x.com")
+
+    rows = (await session.exec(sm_select(UserSession))).all()
+    assert len(rows) == 2  # 過期的那筆清掉了
+    assert await me_with_cookie(auth_client, live) == 200
+
+
+async def test_the_session_credential_is_stored_only_as_a_digest(
+    auth_client: AsyncClient, session: AsyncSession
+) -> None:
+    cookie = await dev_login_cookie(auth_client)
+    # Starlette 的 cookie：base64(JSON).時間.簽章
+    token = json.loads(base64.b64decode(cookie.split(".")[0]))["session_token"]
+    row = (await session.exec(sm_select(UserSession))).one()
+    assert len(token) >= 43  # 32 bytes 的隨機值
+    assert row.token_hash == hashlib.sha256(token.encode()).hexdigest()
+    assert token not in row.model_dump_json()
+
+
+async def test_logout_keeps_access_tokens(auth_client: AsyncClient) -> None:
+    await dev_login_cookie(auth_client)
+    created = await auth_client.post("/me/api-tokens", json={"name": "助理"})
+    assert created.status_code == 201, created.text
+    await auth_client.post("/auth/logout")
+    await dev_login_cookie(auth_client)
+    [token] = (await auth_client.get("/me/api-tokens")).json()
+    assert token["revoked_at"] is None

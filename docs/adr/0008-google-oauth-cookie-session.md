@@ -6,6 +6,8 @@ status: superseded by ADR-0020
 
 > **更新（2026-11-04）**：已由 [ADR-0020](0020-google-login-and-incremental-authorization.md) 取代：正式環境只用 Google 登入，Drive 與 Gmail 的授權和登入分開、用到時才請求。
 
+> **更新（2026-12-07）**：下面「簽章 cookie 無法單獨撤銷」的取捨已由 [ADR-0037](0037-revocable-server-side-sessions.md) 取代。
+
 # 使用者登入用 Google OAuth，由後端走 Authorization Code flow，session 用簽章 cookie
 
 保單文件、對話與理賠案件都是個人資料，必須綁定使用者。登入由後端走 Google 的 Authorization Code flow（Authlib），端點放 `/api/v1/auth/google/*`；成功後發一個簽章的 httpOnly、SameSite=Lax cookie 當 session。前端經 Vite proxy（開發）與 Caddy（正式）與後端同源，不處理 CORS。這是 [ADR-0006](0006-insurance-agent-migration-decisions.md) D7 說的「正式登入另開 ADR」：後台仍用 `ADMIN_TOKEN`，這份只管一般使用者。

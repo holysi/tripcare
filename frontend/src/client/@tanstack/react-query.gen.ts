@@ -95,6 +95,8 @@ export const authMeOptions = (options?: Options<AuthMeData>) => queryOptions<Aut
 
 /**
  * Auth Logout
+ *
+ * 只撤銷這個 session；其他裝置、Google 授權與存取權杖不受影響。
  */
 export const authLogoutMutation = (options?: Partial<Options<AuthLogoutData>>): UseMutationOptions<AuthLogoutResponse, DefaultError, Options<AuthLogoutData>> => {
     const mutationOptions: UseMutationOptions<AuthLogoutResponse, DefaultError, Options<AuthLogoutData>> = {

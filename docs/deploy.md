@@ -16,6 +16,10 @@
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+## 切換到伺服器端 session（ADR-0037）
+
+含 `user_session` 資料表的版本部署後，所有既有使用者要重新登入一次（舊的簽章 cookie 不再有效），部署前先告知。部署後用自己的帳號做非破壞性驗證：登入、複製 cookie、登出，再帶該 cookie 打 `/api/v1/auth/me` 應回 401。
+
 ## 首次架設
 
 需要：GCP 專案（已啟用帳單，操作者是 Owner 或同等權限）、一個可以改 DNS 的網域、本機的 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)。含部署腳本的版本要先合併到 main（VM 會 clone main）。

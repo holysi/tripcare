@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import select
 
 from app.api.deps import CurrentUser, SessionDep, is_admin
-from app.core.auth import upsert_user
+from app.core.auth import end_session, start_session, upsert_user
 from app.core.config import settings
 from app.models import Identity, User
 
@@ -66,8 +66,9 @@ async def auth_me(user: CurrentUser, session: SessionDep) -> UserOut:
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def auth_logout(request: Request) -> Response:
-    request.session.clear()
+async def auth_logout(request: Request, session: SessionDep) -> Response:
+    """只撤銷這個 session；其他裝置、Google 授權與存取權杖不受影響。"""
+    await end_session(session, request)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -75,6 +76,5 @@ async def auth_logout(request: Request) -> Response:
 async def dev_login(body: DevLoginIn, request: Request, session: SessionDep) -> UserOut:
     email = body.email.lower()
     user = await upsert_user(session, "dev", email, email, body.name)
-    request.session.clear()
-    request.session["user_id"] = str(user.id)
+    await start_session(session, request, user)
     return await user_out(session, user)

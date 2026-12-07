@@ -10,7 +10,7 @@ status: accepted
 - 後端走 Authorization Code flow，scope 只有 `openid email profile`，並要求 Google 顯示帳號選擇畫面。每個 Google 帳號就是一位獨立的使用者，不做多帳號綁定。
 - 使用者以登入身分（`identity`）識別：提供者 `google`，識別是 Google 的 sub，不是 email。測試登入同樣寫進 `identity`，提供者是 `dev`。
 - Google 回傳的 email 未驗證時拒絕登入：後台的管理者以 `ADMIN_EMAILS` 比對使用者的 email（[ADR-0016](0016-admin-writable-backoffice-and-plan-owned-insurances.md)），未驗證的 email 可能被冒用。
-- 沿用簽章的 httpOnly、SameSite=Lax cookie session 與 `CurrentUser`。redirect URI 由 `PUBLIC_BASE_URL` 組成（`${PUBLIC_BASE_URL}/api/v1/auth/google/callback`），不從請求的 Host 推；登入與授權共用這一條。登入前要去的頁面用 `next` 帶著，只接受站內路徑。
+- 沿用簽章的 httpOnly、SameSite=Lax cookie session 與 `CurrentUser`（登入狀態是否有效改由伺服器端判定，見 [ADR-0037](0037-revocable-server-side-sessions.md)）。redirect URI 由 `PUBLIC_BASE_URL` 組成（`${PUBLIC_BASE_URL}/api/v1/auth/google/callback`），不從請求的 Host 推；登入與授權共用這一條。登入前要去的頁面用 `next` 帶著，只接受站內路徑。
 
 **授權**
 - 在上傳理賠文件的畫面按「選擇檔案」時請求 `drive.file`，按「好險有你小助理幫我送出」時請求 `gmail.compose`。請求前先顯示用途說明。授權要整頁導向 Google，會丟掉已選好的檔案，所以前端在選檔視窗打開之前就要知道有沒有有效的授權。按「好險有你小助理幫我送出」時，7 號要從 Drive 讀出理賠文件當附件，所以 Drive 與 Gmail 都要有效。送件的前提是文件備齊（需上傳的待辦只能靠辨識通過完成，辨識通過的文件已存進 Drive），所以前端先確認文件備齊：沒備齊時使用者要先上傳，Drive 不能用就先授權 Drive（還不請求 Gmail），Drive 可以用就帶他回去上傳；備齊了才檢查 Drive，不能用就先授權 Drive，回來後再授權 Gmail。兩個權限分開請求、各自說明用途，使用者可能連續看到兩次同意畫面。不請求任何 readonly scope，也不追蹤保險公司的回信。

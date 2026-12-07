@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import select
 
 from app.api.deps import CurrentUser, GoogleOAuthDep, SessionDep
-from app.core.auth import upsert_user
+from app.core.auth import session_user, start_session, upsert_user
 from app.core.config import settings
 from app.core.google_grants import fresh_access_token, grant_of, is_usable, revoke_grant
 from app.core.google_oauth import (
@@ -225,8 +225,8 @@ async def _finish_login(
         identity.name,
         email_verified=True,
     )
-    request.session.clear()  # 換一個新的 session，避免沿用登入前的內容
-    request.session["user_id"] = str(user.id)
+    # 換一個新的 session，避免沿用登入前的內容
+    await start_session(session, request, user)
     return RedirectResponse(str(pending.get("next") or "/"), status_code=302)
 
 
@@ -241,11 +241,12 @@ async def _finish_authorization(
 ) -> RedirectResponse:
     back_to = str(pending.get("next") or "/")
     # 開始授權的人和現在登入的人必須是同一位
-    if not state_ok or request.session.get("user_id") != pending.get("user_id"):
+    user = await session_user(session, request)
+    if not state_ok or user is None or str(user.id) != pending.get("user_id"):
         return authorize_done(back_to, "state_mismatch")
     if error or not code:
         return authorize_done(back_to, "cancelled")
-    user_id = uuid.UUID(str(pending["user_id"]))
+    user_id = user.id
     identity = await google_identity_of(session, user_id)
     if identity is None:
         return authorize_done(back_to, "not_google_login")
