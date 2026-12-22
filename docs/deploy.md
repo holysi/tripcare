@@ -56,7 +56,7 @@ GCP_PROJECT=<專案 ID> DOMAIN=<網域> ./scripts/setup-vm.sh
 | VM | `tripcare` | `e2-medium`、Ubuntu 24.04、30GB、固定 IP、Secure Boot、刪除保護 |
 | 服務帳號 | `tripcare-vm` | 寫 log 與監控指標、在備份 bucket 新增物件 |
 | 服務帳號 | `tripcare-deploy` | 給 GitHub Actions：開 IAP 通道、讀這台 VM 的資訊 |
-| Bucket | `<專案 ID>-tripcare-backup` | 資料庫備份，保留 30 天 |
+| Bucket | `<專案 ID>-tripcare-backup` | 資料庫備份，保留 7 天 |
 | 快照排程 | `tripcare-daily` | 每天台灣時間 02:00，保留 14 天 |
 | Secret | `tripcare-env` | `.env` 的備份 |
 
@@ -134,7 +134,7 @@ make deploy DEPLOY_HOST=tripcare-vm REF=v0.1.0
 
 | 備份 | 時間 | 保留 | 用在 |
 | --- | --- | --- | --- |
-| `pg_dump` 到 Cloud Storage | 台灣時間 03:00、15:00 | 30 天 | 資料誤刪、資料庫損壞 |
+| `pg_dump` 到 Cloud Storage | 台灣時間 03:00、15:00 | 7 天 | 資料誤刪、資料庫損壞 |
 | 開機磁碟快照 | 每天 02:00 | 14 天 | 整台 VM 或磁碟壞掉 |
 
 最多會遺失約 12 小時的資料。
