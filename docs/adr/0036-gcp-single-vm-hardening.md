@@ -8,7 +8,7 @@ status: proposed
 
 ## 決定
 
-- **備份**：一天兩次 `pg_dump` 上傳到 Cloud Storage，保留 30 天；開機磁碟每天快照，保留 14 天。VM 的服務帳號對 bucket 只有 `storage.objectCreator`，被入侵也刪不掉舊備份。附還原腳本，還原時保留原本的資料庫。
+- **備份**：一天兩次 `pg_dump` 上傳到 Cloud Storage，保留 7 天（超過 7 天才發現的資料問題只能靠 14 天內的磁碟快照）；開機磁碟每天快照，保留 14 天。VM 的服務帳號對 bucket 只有 `storage.objectCreator`，被入侵也刪不掉舊備份。附還原腳本，還原時保留原本的資料庫。
 - **連線**：防火牆對外只開 80、443。SSH 只允許 IAP 網段；GitHub Actions 用 Workload Identity Federation 登入 GCP，不放服務帳號金鑰。仍保留部署專用 SSH 金鑰，`make deploy` 不用改。
 - **監控**：Cloud Monitoring 的 uptime check，加上磁碟、記憶體、備份失敗與缺少備份的 email 告警。
 - **金鑰**：執行時仍讀 VM 上的 `.env`，另存一份到 Secret Manager 供災難復原。

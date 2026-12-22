@@ -63,8 +63,8 @@ run gcloud storage buckets create "gs://$BUCKET" "${P[@]}" --location="$REGION" 
   --uniform-bucket-level-access --public-access-prevention
 lifecycle=$(mktemp)
 trap 'rm -f "$lifecycle"' EXIT
-echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}' >"$lifecycle"
-echo '備份保留 30 天'
+echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":7}}]}' >"$lifecycle"
+echo '備份保留 7 天'
 run gcloud storage buckets update "gs://$BUCKET" "${P[@]}" --lifecycle-file="$lifecycle"
 # objectCreator 只能新增：VM 被入侵也讀不到、刪不掉、蓋不掉既有備份
 run gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
